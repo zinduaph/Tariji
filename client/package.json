@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@clerk/clerk-react": "^5.59.6",
+    "@paystack/inline-js": "^2.28.0",
     "@tailwindcss/vite": "^4.1.18",
     "axios": "^1.13.4",
     "jwt-decode": "^4.0.0",

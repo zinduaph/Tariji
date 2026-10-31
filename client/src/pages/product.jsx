@@ -3,6 +3,7 @@ import { useState, useEffect, useContext } from 'react';
 import { PlusCircle, X, Loader2, CheckCircle, AlertCircle } from 'lucide-react';
 import { shopContext } from '../context/shopContext';
 import toast from 'react-hot-toast';
+import PaystackPop from '@paystack/inline-js';
 
 // Modal component moved outside to prevent re-creation on parent re-render
 const Modal = ({ isOpen, onClose, title, children }) => {
@@ -94,7 +95,7 @@ const Product = () => {
         setShowBuyModal(true);
     };
 
-    // Initialize Paystack checkout on the backend.
+    // Initialize the transaction on the backend, then open Paystack's inline checkout.
     const handlePaystackPayment = async () => {
         // Validate form
         if (!formData.name || !formData.email) {
@@ -136,20 +137,61 @@ const Product = () => {
 
             const data = await response.json();
 
-            if (data.success) {
+            if (data.success && data.accessCode) {
                 setPaymentResult({
                     status: 'pending',
-                    message: 'Redirecting to secure Paystack checkout...',
+                    message: 'Complete your payment in the secure Paystack window.',
                     paymentId: data.paymentId,
                     reference: data.reference
                 });
-                window.location.assign(data.authorizationUrl);
+                new PaystackPop().resumeTransaction(data.accessCode, {
+                    onSuccess: async (transaction) => {
+                        try {
+                            const verification = await fetch(
+                                `${backendUrl}/api/payment/paystack/verify/${encodeURIComponent(transaction.reference || data.reference)}`
+                            );
+                            const result = await verification.json();
+
+                            if (result.success && result.paymentStatus === 'completed') {
+                                setPaymentResult({
+                                    status: 'success',
+                                    message: 'Payment successful! Your product will be delivered to your email.'
+                                });
+                                toast.success('Payment received! Check your email for your product.');
+                            } else {
+                                setPaymentResult({
+                                    status: 'error',
+                                    message: 'Payment could not be confirmed. Please contact support if you were charged.'
+                                });
+                            }
+                        } catch (error) {
+                            console.error('Paystack confirmation error:', error);
+                            setPaymentResult({
+                                status: 'error',
+                                message: 'Unable to confirm payment. Please contact support if you were charged.'
+                            });
+                        }
+                    },
+                    onCancel: () => {
+                        setPaymentResult({
+                            status: 'error',
+                            message: 'Payment was cancelled. You can try again.'
+                        });
+                    },
+                    onError: (error) => {
+                        console.error('Paystack checkout error:', error);
+                        setPaymentResult({
+                            status: 'error',
+                            message: 'Unable to open Paystack checkout. Please try again.'
+                        });
+                    }
+                });
             } else {
                 setPaymentResult({
                     status: 'error',
-                    message: data.message || 'Payment failed'
+                    message: data.message || 'Unable to initialize Paystack checkout'
                 });
-                toast.error(data.message || 'Payment failed');
+                toast.error(data.message || 'Unable to initialize Paystack checkout');
             }
         } catch (error) {
             console.error('Payment error:', error);

@@ -4,6 +4,7 @@ import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import { useState } from "react";
+import PaystackPop from '@paystack/inline-js';
 
 const Pricing = () => {
     const { backendUrl, token } = useContext(shopContext);
@@ -36,7 +37,7 @@ const Pricing = () => {
             // Free plan - activate directly
             starterPlan();
         } else {
-            // Paid plans use Paystack's hosted checkout.
+            // Paid plans use Paystack's inline checkout.
             submitPayment(planType);
         }
     };
@@ -63,10 +64,23 @@ const Pricing = () => {
                 }
             );
               
-            if (response.data.success) {
-                window.location.assign(response.data.authorizationUrl);
+            if (response.data.success && response.data.accessCode) {
+                new PaystackPop().resumeTransaction(response.data.accessCode, {
+                    onSuccess: (transaction) => {
+                        navigate(`/payment-status?reference=${encodeURIComponent(transaction.reference || response.data.reference)}`, {
+                            state: { planType }
+                        });
+                    },
+                    onCancel: () => {
+                        toast('Payment was cancelled. You can try again.');
+                    },
+                    onError: (error) => {
+                        console.error('Paystack checkout error:', error);
+                        toast.error('Unable to open Paystack checkout. Please try again.');
+                    }
+                });
             } else {
-              toast.error(response.data.message || 'Failed to initiate payment');
+              toast.error(response.data.message || 'Unable to initialize Paystack checkout');
             }
         } catch (error) {
             toast.error(error.response?.data?.message || 'Failed to process subscription');
@@ -160,13 +174,17 @@ const Pricing = () => {
 
                             <button
                                 onClick={plan.onClick}
+                                disabled={loading !== null}
                                 className={`w-full py-3 px-6 rounded-lg font-semibold transition-all duration-300 ${
                                     plan.popular
                                         ? 'bg-orange-500 text-black hover:bg-orange-600'
                                         : 'bg-gray-800 text-white hover:bg-gray-700 border border-gray-600'
-                                }`}
+                                } ${loading !== null ? 'opacity-60 cursor-not-allowed' : ''}`}
                             >
-                                {plan.buttonText}
+                                {loading === plan.name.toLowerCase()
+                                    || loading === plan.name.split(' ')[0].toLowerCase()
+                                    ? 'Processing...'
+                                    : plan.buttonText}
                             </button>
                         </div>
                     ))}

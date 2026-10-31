@@ -210,7 +210,8 @@ const initiatePaystackSubscription = async (req, res, plan, amount) => {
             success: true,
             subscriptionId: subscription._id,
             reference,
-            authorizationUrl: response.data.data.authorization_url
+            authorizationUrl: response.data.data.authorization_url,
+            accessCode: response.data.data.access_code
         });
     } catch (error) {
         console.error('Paystack initialization error:', error.response?.data || error.message);

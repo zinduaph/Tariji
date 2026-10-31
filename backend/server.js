@@ -10,6 +10,7 @@ import lipaOnlineRouter from './routes/lipaOnlineRoute.js'
 import router from './routes/deliveryRoute.js'
 import redisClient from './config/redis.js'
 import AccountRouter from './routes/accountRoute.js'
+import ticketRouter from './routes/ticketRoute.js'
 
 
 
@@ -42,6 +43,7 @@ app.use('/api/subscription',subscriptionRoute)
 app.use('/api/payment', lipaOnlineRouter)
 app.use('/api/delivery', router)
 app.use('/api/account', AccountRouter)
+app.use('/api/ticket', ticketRouter)
 
 
 app.get('/', (req,res) => {

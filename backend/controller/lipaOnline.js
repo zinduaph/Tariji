@@ -140,7 +140,8 @@ export const initializePaystackCheckout = async (req, res) => {
             success: true,
             paymentId: paymentRecord._id,
             reference,
-            authorizationUrl: response.data.data.authorization_url
+            authorizationUrl: response.data.data.authorization_url,
+            accessCode: response.data.data.access_code
         });
     } catch (error) {
         console.error('Paystack cart initialization error:', error.response?.data || error.message);

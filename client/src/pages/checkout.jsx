@@ -4,6 +4,7 @@ import { useContext, useState, useEffect } from "react";
 import { shopContext } from "../context/shopContext";
 import { X, Loader2, CheckCircle, AlertCircle } from "lucide-react";
 import toast from "react-hot-toast";
+import PaystackPop from '@paystack/inline-js';
 
 const CheckoutModal = ({
     onOpen,
@@ -106,7 +107,7 @@ const CheckoutModal = ({
                                     Processing...
                                 </>
                             ) : (
-                                'Pay with M-pesa'
+                                'Pay with Paystack'
                             )}
                         </button>
                     </div>
@@ -215,7 +216,7 @@ const CheckoutPage = () => {
         setPaymentResult(null);
     };
 
-    // Initialize Paystack checkout on the backend.
+    // Initialize the transaction on the backend, then open Paystack's inline checkout.
     const handlePlaceOrder = async () => {
         if (!formData.name || !formData.email) {
             toast.error('Please fill in all required fields');
@@ -256,20 +257,63 @@ const CheckoutPage = () => {
 
             const data = await response.json();
 
-            if (data.success) {
+            if (data.success && data.accessCode) {
                 setPaymentResult({
                     status: 'pending',
-                        message: 'Redirecting to secure Paystack checkout...',
-                        paymentId: data.paymentId,
-                        reference: data.reference
+                    message: 'Complete your payment in the secure Paystack window.',
+                    paymentId: data.paymentId,
+                    reference: data.reference
                 });
-                window.location.assign(data.authorizationUrl);
+                new PaystackPop().resumeTransaction(data.accessCode, {
+                    onSuccess: async (transaction) => {
+                        try {
+                            const reference = transaction.reference || data.reference;
+                            const verification = await fetch(
+                                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/payment/paystack/verify/${encodeURIComponent(reference)}`
+                            );
+                            const result = await verification.json();
+
+                            if (result.success && result.paymentStatus === 'completed') {
+                                setPaymentResult({
+                                    status: 'success',
+                                    message: 'Payment successful! Your products will be delivered to your email.'
+                                });
+                                toast.success('Payment received! Check your email for your products.');
+                                cartItems.forEach(item => removeFromCart(item.id || item._id));
+                            } else {
+                                setPaymentResult({
+                                    status: 'error',
+                                    message: 'Payment could not be confirmed. Please contact support if you were charged.'
+                                });
+                            }
+                        } catch (error) {
+                            console.error('Paystack confirmation error:', error);
+                            setPaymentResult({
+                                status: 'error',
+                                message: 'Unable to confirm payment. Please contact support if you were charged.'
+                            });
+                        }
+                    },
+                    onCancel: () => {
+                        setPaymentResult({
+                            status: 'error',
+                            message: 'Payment was cancelled. You can try again.'
+                        });
+                    },
+                    onError: (error) => {
+                        console.error('Paystack checkout error:', error);
+                        setPaymentResult({
+                            status: 'error',
+                            message: 'Unable to open Paystack checkout. Please try again.'
+                        });
+                    }
+                });
             } else {
                 setPaymentResult({
                     status: 'error',
-                    message: data.message || 'Payment failed'
+                    message: data.message || 'Unable to initialize Paystack checkout'
                 });
-                toast.error(data.message || 'Payment failed');
+                toast.error(data.message || 'Unable to initialize Paystack checkout');
             }
         } catch (error) {
             console.error('Payment error:', error);
@@ -344,7 +388,7 @@ const CheckoutPage = () => {
                             onClick={handlePlaceOrderClick}
                             className="bg-orange-500 text-white px-8 py-3 rounded-lg hover:bg-orange-600 transition-colors text-lg font-semibold"
                         >
-                            Pay with M-pesa
+                            Pay with Paystack
                         </button>
                     </div>
                 </>
