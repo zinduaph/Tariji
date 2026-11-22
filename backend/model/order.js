@@ -7,6 +7,7 @@ const orderSchema = new mongoose.Schema({
     address :{type :Object, required:true},
     status :{type :String, default:"order placed"},
     paymentMethod :{type:String, default:"cash"},
+    paymentRecordId: { type: String, unique: true, sparse: true },
     payment:{type:Boolean, required:true, default:false},
     date: {type:Number, required:true, default:Date.now},
     // Delivery tracking for digital products

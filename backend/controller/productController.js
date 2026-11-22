@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import ProductModel from '../model/product.js'
 import userModel from '../model/user.js'
 import multer from 'multer'
+import path from 'path'
 import { canAddProduct } from '../utils/planLimit.js'
 
 // Configure multer for memory storage
@@ -60,7 +61,14 @@ export const addProduct = async (req, res) => {
         }
 
         if (productType && productType !== 'physical' && !digitalFile) {
-            return res.status(400).json({ success: false, message: 'PDF file is required for digital products' })
+            return res.status(400).json({ success: false, message: 'A PDF or DOCX file is required for digital products' })
+        }
+
+        const digitalFileExtension = digitalFile
+            ? path.extname(digitalFile.originalname).toLowerCase()
+            : null
+        if (digitalFile && !['.pdf', '.docx'].includes(digitalFileExtension)) {
+            return res.status(400).json({ success: false, message: 'Only PDF and DOCX files are supported' })
         }
 
         if (!Number.isFinite(expiryHours) || expiryHours <= 0) {
@@ -75,19 +83,20 @@ export const addProduct = async (req, res) => {
         })
         const imageUrl = result.secure_url
 
-        // upload pdf file to cloudinary if productType is not physical
+        // Upload the digital file privately; DOCX files must use Cloudinary's raw resource type.
         let downloadPublicId = null;
+        const isDocx = digitalFileExtension === '.docx'
         if (productType && productType !== 'physical' && digitalFile) {
-            const pdfDataUri = `data:${digitalFile.mimetype};base64,${digitalFile.buffer.toString('base64')}`
-            const pdfResult = await cloudinary.uploader.upload(pdfDataUri, {
-                resource_type: 'image', // cloudinary treats PDFs as images for preview purposes
+            const digitalDataUri = `data:${digitalFile.mimetype};base64,${digitalFile.buffer.toString('base64')}`
+            const digitalResult = await cloudinary.uploader.upload(digitalDataUri, {
+                resource_type: isDocx ? 'raw' : 'image',
                 type: 'authenticated',
                 access_mode: 'authenticated',
                 use_filename: true,
                 unique_filename: true,
-                format: 'pdf'
+                ...(isDocx ? {} : { format: 'pdf' })
             });
-            downloadPublicId = pdfResult.public_id;
+            downloadPublicId = digitalResult.public_id;
         }
 
         // Create product data
@@ -102,10 +111,16 @@ export const addProduct = async (req, res) => {
             pdfFile: null,
             downloadUrl: null,
             downloadPublicId,
-            downloadResourceType: productType && productType !== 'physical' ? 'image' : null,
-            downloadFormat: productType && productType !== 'physical' ? 'pdf' : null,
+            downloadResourceType: productType && productType !== 'physical'
+                ? (isDocx ? 'raw' : 'image')
+                : null,
+            downloadFormat: productType && productType !== 'physical'
+                ? (isDocx ? 'docx' : 'pdf')
+                : null,
             downloadExpiry: expiryHours,
-            fileFormat: fileFormat || null
+            fileFormat: digitalFile
+                ? digitalFileExtension.slice(1).toUpperCase()
+                : fileFormat || null
         }
 
         // Save to database

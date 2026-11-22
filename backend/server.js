@@ -1,5 +1,5 @@
 import express from 'express'
-import "dotenv/config"
+import './config/loadEnv.js'
 import cors from 'cors'
 import connectDB from './config/mongoDB.js'
 import connectCloudinary from './config/cloudinary.js'

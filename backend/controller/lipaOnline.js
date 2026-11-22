@@ -47,58 +47,91 @@ const generatePassword = (shortCode, passkey, timestamp) => {
     return Buffer.from(shortCode + passkey + timestamp).toString('base64');
 };
 
-const fulfillPaystackCartPayment = async (paymentRecord, transaction) => {
+const fulfillCartPayment = async (paymentRecord, paymentProvider, transactionReference, receipt, providerTransactionId) => {
     if (paymentRecord.paymentStatus === 'completed') return;
 
-    const cartItems = paymentRecord.cartItems || [];
-    let sellerId = null;
-    if (cartItems[0]?.productId) {
-        const product = await productModel.findById(cartItems[0].productId);
-        sellerId = product?.userId || null;
-    }
-
-    const order = await orderModel.create({
-        items: cartItems.map(item => ({
-            productId: item.productId,
-            productName: item.productName,
-            quantity: item.quantity,
-            price: item.price
-        })),
-        amount: paymentRecord.amount,
-        address: {
-            fullName: paymentRecord.fullName,
-            email: paymentRecord.email,
-            phone: paymentRecord.phone
+    const claimedPayment = await lipaNaMpesaModel.findOneAndUpdate(
+        {
+            _id: paymentRecord._id,
+            paymentStatus: { $ne: 'completed' },
+            $or: [{ fulfillmentStatus: 'pending' }, { fulfillmentStatus: { $exists: false } }]
         },
-        status: 'order placed',
-        paymentMethod: 'paystack',
-        payment: true,
-        deliveryStatus: 'processing',
-        buyerEmail: paymentRecord.email,
-        sellerId
-    });
-
-    let downloadLinksHtml = '';
-    for (const item of cartItems) {
-        const product = await productModel.findById(item.productId);
-        const downloadLink = product ? addProductDownloadLink(order, product) : null;
-        downloadLinksHtml += downloadLink
-            ? `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${item.productName}</strong><br/><a href="${downloadLink.downloadUrl}" style="color: #e67e22; font-weight: bold;">Click here to download your product</a><br/>Link expires: ${downloadLink.expiresAt.toLocaleDateString('en-US')}</div>`
-            : `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${item.productName}</strong><br/><span style="color: #666;">Download link not available</span></div>`;
-    }
-    await order.save();
-
-    await sendEmail(
-        paymentRecord.email,
-        'Payment Confirmation - Your Download Links',
-        `Dear ${paymentRecord.fullName},\n\nYour payment of KES ${paymentRecord.amount} has been received.\n\nThank you for shopping with Tariji!`,
-        `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"><h2 style="color: #e67e22;">Payment Confirmed!</h2><p>Dear ${paymentRecord.fullName},</p><p>Your Paystack payment of <strong>KES ${paymentRecord.amount}</strong> has been received.</p><h3>Your Products:</h3>${downloadLinksHtml}<p>Order ID: ${order._id}</p><p>Paystack reference: ${transaction.reference}</p><p>Thank you for shopping with Tariji!</p></div>`
+        { $set: { fulfillmentStatus: 'processing' } },
+        { new: true }
     );
+    if (!claimedPayment) return;
 
-    paymentRecord.paystackTransactionId = String(transaction.id);
-    paymentRecord.transactionId = transaction.reference;
-    paymentRecord.paymentStatus = 'completed';
-    await paymentRecord.save();
+    try {
+        const cartItems = claimedPayment.cartItems || [];
+        const products = await productModel.find({
+            _id: { $in: cartItems.map(item => item.productId) }
+        });
+        const productById = new Map(products.map(product => [product._id.toString(), product]));
+        const sellerId = products.find(product => product._id.toString() === cartItems[0]?.productId)?.userId || null;
+        let order = await orderModel.findOne({ paymentRecordId: claimedPayment._id.toString() });
+
+        if (!order) {
+            order = await orderModel.create({
+                paymentRecordId: claimedPayment._id.toString(),
+                items: cartItems.map(item => ({
+                    productId: item.productId,
+                    productName: item.productName,
+                    quantity: item.quantity,
+                    price: item.price
+                })),
+                amount: claimedPayment.amount,
+                address: {
+                    fullName: claimedPayment.fullName,
+                    email: claimedPayment.email,
+                    phone: claimedPayment.phone
+                },
+                status: 'order placed',
+                paymentMethod: paymentProvider,
+                payment: true,
+                deliveryStatus: 'processing',
+                buyerEmail: claimedPayment.email,
+                sellerId
+            });
+
+            for (const item of cartItems) {
+                const product = productById.get(item.productId);
+                if (product) addProductDownloadLink(order, product);
+            }
+            await order.save();
+        }
+
+        const downloadLinksByProductId = new Map(
+            order.downloadLinks.map(link => [link.productId, link])
+        );
+        const downloadLinksHtml = cartItems.map(item => {
+            const link = downloadLinksByProductId.get(item.productId);
+            return link
+                ? `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${item.productName}</strong><br/><a href="${link.downloadUrl}" style="color: #e67e22; font-weight: bold;">Click here to download your product</a><br/>Link expires: ${link.expiresAt.toLocaleDateString('en-US')}</div>`
+                : `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${item.productName}</strong><br/><span style="color: #666;">Download link not available</span></div>`;
+        }).join('');
+
+        await sendEmail(
+            claimedPayment.email,
+            'Payment Confirmation - Your Download Links',
+            `Dear ${claimedPayment.fullName},\n\nYour payment of KES ${claimedPayment.amount} has been received.\n\nThank you for shopping with Tariji!`,
+            `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"><h2 style="color: #e67e22;">Payment Confirmed!</h2><p>Dear ${claimedPayment.fullName},</p><p>Your ${paymentProvider} payment of <strong>KES ${claimedPayment.amount}</strong> has been received.</p><h3>Your Products:</h3>${downloadLinksHtml}<p>Order ID: ${order._id}</p><p>${paymentProvider} reference: ${transactionReference}</p>${receipt ? `<p>M-Pesa receipt: ${receipt}</p>` : ''}<p>Thank you for shopping with Tariji!</p></div>`
+        );
+
+        if (paymentProvider === 'paystack') {
+            claimedPayment.transactionId = transactionReference;
+            claimedPayment.paystackTransactionId = providerTransactionId;
+        }
+        if (paymentProvider === 'payhero') claimedPayment.mpesaReceipt = receipt;
+        claimedPayment.paymentStatus = 'completed';
+        claimedPayment.fulfillmentStatus = 'completed';
+        await claimedPayment.save();
+    } catch (error) {
+        await lipaNaMpesaModel.updateOne(
+            { _id: claimedPayment._id, fulfillmentStatus: 'processing' },
+            { $set: { fulfillmentStatus: 'pending' } }
+        );
+        throw error;
+    }
 };
 
 export const initializePaystackCheckout = async (req, res) => {
@@ -160,8 +193,215 @@ const confirmPaystackCartPayment = async (reference) => {
     if (transaction.status !== 'success' || transaction.currency !== 'KES' || transaction.amount !== Math.round(paymentRecord.amount * 100)) {
         return paymentRecord;
     }
-    await fulfillPaystackCartPayment(paymentRecord, transaction);
-    return paymentRecord;
+    await fulfillCartPayment(paymentRecord, 'paystack', transaction.reference, '', String(transaction.id));
+    return lipaNaMpesaModel.findById(paymentRecord._id);
+};
+
+const normalizePayHeroPhone = (phone) => {
+    let normalized = String(phone || '').replace(/\D/g, '');
+    if (normalized.startsWith('254')) normalized = `0${normalized.slice(3)}`;
+    if (/^[17]\d{8}$/.test(normalized)) normalized = `0${normalized}`;
+    if (!/^0[17]\d{8}$/.test(normalized)) {
+        throw new Error('Enter a valid Kenyan mobile number for M-Pesa');
+    }
+    return normalized;
+};
+
+const getPayHeroAuthHeader = () => {
+    const basicAuthToken = process.env.PAYHERO_BASIC_AUTH_TOKEN?.trim();
+    if (basicAuthToken) {
+        return basicAuthToken.startsWith('Basic ') ? basicAuthToken : `Basic ${basicAuthToken}`;
+    }
+
+    const { PAYHERO_API_USERNAME, PAYHERO_API_PASSWORD } = process.env;
+    if (!PAYHERO_API_USERNAME || !PAYHERO_API_PASSWORD) {
+        throw new Error('Configure PAYHERO_BASIC_AUTH_TOKEN or PayHero API username and password on the server');
+    }
+    return `Basic ${Buffer.from(`${PAYHERO_API_USERNAME}:${PAYHERO_API_PASSWORD}`).toString('base64')}`;
+};
+
+const getPayHeroStatus = async (reference) => {
+    const response = await axios.get(
+        `https://backend.payhero.co.ke/api/v2/transaction-status?reference=${encodeURIComponent(reference)}`,
+        { headers: { Authorization: getPayHeroAuthHeader() }, timeout: 15000 }
+    );
+    return response.data;
+};
+
+const confirmPayHeroPayment = async (paymentRecord) => {
+    if (paymentRecord.paymentStatus === 'completed' || !paymentRecord.payheroReference) return paymentRecord;
+
+    const transaction = await getPayHeroStatus(paymentRecord.payheroReference);
+    const status = String(transaction.status || '').toUpperCase();
+    if (['FAILED', 'CANCELLED', 'CANCELED'].includes(status)) {
+        paymentRecord.paymentStatus = 'failed';
+        await paymentRecord.save();
+        return paymentRecord;
+    }
+    if (!['SUCCESS', 'COMPLETED', 'PAID'].includes(status)) return paymentRecord;
+
+    const amount = transaction.amount ?? transaction.Amount;
+    if (amount !== undefined && Number(amount) !== paymentRecord.amount) {
+        throw new Error('PayHero payment amount does not match the order');
+    }
+
+    const receipt = String(transaction.provider_reference || transaction.third_party_reference || '');
+    await fulfillCartPayment(paymentRecord, 'payhero', paymentRecord.payheroReference, receipt);
+    return lipaNaMpesaModel.findById(paymentRecord._id);
+};
+
+export const initializePayHeroCheckout = async (req, res) => {
+    let paymentRecord;
+    try {
+        const { fullName, email, phone, cartItems } = req.body;
+        if (!fullName || !email || !Array.isArray(cartItems) || cartItems.length === 0) {
+            return res.status(400).json({ success: false, message: 'Please provide customer and product details' });
+        }
+
+        const channelId = Number(process.env.PAYHERO_CHANNEL_ID);
+        if (!Number.isInteger(channelId) || channelId <= 0) {
+            return res.status(500).json({ success: false, message: 'PayHero channel is not configured on the server' });
+        }
+        let normalizedPhone;
+        try {
+            normalizedPhone = normalizePayHeroPhone(phone);
+        } catch (error) {
+            return res.status(400).json({ success: false, message: error.message });
+        }
+        const authorization = getPayHeroAuthHeader();
+        const callbackBaseUrl = process.env.BACKEND_URL;
+        if (!callbackBaseUrl) {
+            return res.status(500).json({ success: false, message: 'BACKEND_URL must be configured for PayHero callbacks' });
+        }
+
+        if (cartItems.some(item => !item || typeof item !== 'object')) {
+            return res.status(400).json({ success: false, message: 'Invalid cart details' });
+        }
+        const requestedItems = cartItems.map(item => ({
+            productId: String(item.productId || ''),
+            quantity: Number(item.quantity)
+        }));
+        if (requestedItems.some(item => !/^[a-f\d]{24}$/i.test(item.productId) ||
+            !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99)) {
+            return res.status(400).json({ success: false, message: 'Invalid product or quantity' });
+        }
+
+        const products = await productModel.find({
+            _id: { $in: requestedItems.map(item => item.productId) }
+        });
+        const productById = new Map(products.map(product => [product._id.toString(), product]));
+        if (products.length !== new Set(requestedItems.map(item => item.productId)).size) {
+            return res.status(400).json({ success: false, message: 'One or more products are unavailable' });
+        }
+
+        const trustedCartItems = requestedItems.map(item => {
+            const product = productById.get(item.productId);
+            return {
+                productId: product._id.toString(),
+                productName: product.name,
+                quantity: item.quantity,
+                price: product.price,
+                image: product.image?.[0]
+            };
+        });
+        const amount = trustedCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+        if (!Number.isFinite(amount) || amount <= 0) {
+            return res.status(400).json({ success: false, message: 'Invalid order total' });
+        }
+
+        paymentRecord = await lipaNaMpesaModel.create({
+            productName: trustedCartItems.map(item => item.productName).join(', '),
+            fullName,
+            email,
+            phone: normalizedPhone,
+            amount,
+            paymentProvider: 'payhero',
+            paymentStatus: 'pending',
+            cartItems: trustedCartItems
+        });
+        const externalReference = `TARIJI-${paymentRecord._id}`;
+        paymentRecord.payheroExternalReference = externalReference;
+        await paymentRecord.save();
+
+        const response = await axios.post('https://backend.payhero.co.ke/api/v2/payments', {
+            amount,
+            phone_number: normalizedPhone,
+            channel_id: channelId,
+            provider: 'm-pesa',
+            external_reference: externalReference,
+            customer_name: fullName,
+            callback_url: `${callbackBaseUrl.replace(/\/+$/, '')}/api/payment/payhero/callback`
+        }, {
+            headers: {
+                Authorization: authorization,
+                'Content-Type': 'application/json'
+            },
+            timeout: 20000
+        });
+
+        if (response.data?.success === false || !response.data?.reference) {
+            throw new Error(response.data?.message || 'PayHero did not return a payment reference');
+        }
+        paymentRecord.payheroReference = String(response.data.reference);
+        paymentRecord.transactionId = String(response.data.CheckoutRequestID ?? response.data.checkout_request_id ?? '');
+        await paymentRecord.save();
+
+        return res.json({
+            success: true,
+            paymentId: paymentRecord._id,
+            message: 'Payment prompt sent. Complete it on your phone.'
+        });
+    } catch (error) {
+        if (paymentRecord?._id && paymentRecord.paymentStatus === 'pending') {
+            paymentRecord.paymentStatus = 'failed';
+            await paymentRecord.save();
+        }
+        console.error('PayHero initialization error:', error.response?.data || error.message);
+        return res.status(500).json({ success: false, message: 'Unable to initialize PayHero payment' });
+    }
+};
+
+export const verifyPayHeroCheckout = async (req, res) => {
+    try {
+        if (!/^[a-f\d]{24}$/i.test(req.params.paymentId)) {
+            return res.status(400).json({ success: false, message: 'Invalid payment ID' });
+        }
+        const paymentRecord = await lipaNaMpesaModel.findOne({
+            _id: req.params.paymentId,
+            paymentProvider: 'payhero'
+        });
+        if (!paymentRecord) return res.status(404).json({ success: false, message: 'Payment not found' });
+
+        const payment = await confirmPayHeroPayment(paymentRecord);
+        return res.json({
+            success: true,
+            paymentStatus: payment.paymentStatus,
+            mpesaReceipt: payment.mpesaReceipt
+        });
+    } catch (error) {
+        console.error('PayHero verification error:', error.response?.data || error.message);
+        return res.status(502).json({ success: false, message: 'Unable to verify PayHero payment' });
+    }
+};
+
+export const payHeroCallback = async (req, res) => {
+    try {
+        const callbackResponse = req.body?.response || req.body;
+        const externalReference = callbackResponse?.ExternalReference || callbackResponse?.external_reference;
+        if (!externalReference) return res.status(400).json({ success: false, message: 'Missing payment reference' });
+
+        const paymentRecord = await lipaNaMpesaModel.findOne({
+            payheroExternalReference: String(externalReference),
+            paymentProvider: 'payhero'
+        });
+        if (!paymentRecord) return res.status(404).json({ success: false, message: 'Payment not found' });
+
+        await confirmPayHeroPayment(paymentRecord);
+        return res.sendStatus(200);
+    } catch (error) {
+        console.error('PayHero callback error:', error.response?.data || error.message);
+        return res.sendStatus(500);
+    }
 };
 
 export const verifyPaystackCheckout = async (req, res) => {

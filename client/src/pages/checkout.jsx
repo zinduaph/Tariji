@@ -14,6 +14,8 @@ const CheckoutModal = ({
     handleInputChange,
     currency,
     total,
+    paymentMethod,
+    setPaymentMethod,
     isProcessing,
     handlePlaceOrder
 }) => {
@@ -73,12 +75,27 @@ const CheckoutModal = ({
                         <input
                             type="tel"
                             name="phone"
-                            placeholder="Phone Number (07XXXXXXXX) *"
+                            placeholder={`Phone Number${paymentMethod === 'payhero' ? ' (required for M-Pesa)' : ' (optional)'}`}
+                            required={paymentMethod === 'payhero'}
                             value={formData.phone}
                             onChange={handleInputChange}
                             className="w-full px-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-orange-500"
                         />
                     </div>
+
+                    <fieldset className="mb-5">
+                        <legend className="mb-2 font-medium">Payment method</legend>
+                        <div className="flex flex-col gap-2">
+                            <label className="flex items-center gap-2">
+                                <input type="radio" name="paymentMethod" value="paystack" checked={paymentMethod === 'paystack'} onChange={() => setPaymentMethod('paystack')} />
+                                Paystack
+                            </label>
+                            <label className="flex items-center gap-2">
+                                <input type="radio" name="paymentMethod" value="payhero" checked={paymentMethod === 'payhero'} onChange={() => setPaymentMethod('payhero')} />
+                                PayHero (M-Pesa)
+                            </label>
+                        </div>
+                    </fieldset>
 
                     <div className="mb-4 p-3 bg-orange-50 rounded-md">
                         <p className="text-lg font-semibold">Total: <span className="text-orange-600">{currency}{total.toFixed(2)}</span></p>
@@ -107,7 +124,7 @@ const CheckoutModal = ({
                                     Processing...
                                 </>
                             ) : (
-                                'Pay with Paystack'
+                                paymentMethod === 'payhero' ? 'Pay with PayHero' : 'Pay with Paystack'
                             )}
                         </button>
                     </div>
@@ -174,6 +191,7 @@ const CheckoutPage = () => {
     });
     const [isProcessing, setIsProcessing] = useState(false);
     const [paymentResult, setPaymentResult] = useState(null);
+    const [paymentMethod, setPaymentMethod] = useState('paystack');
     const paystackReference = new URLSearchParams(window.location.search).get('reference');
 
     useEffect(() => {
@@ -216,10 +234,14 @@ const CheckoutPage = () => {
         setPaymentResult(null);
     };
 
-    // Initialize the transaction on the backend, then open Paystack's inline checkout.
+    // Start the selected payment method on the backend.
     const handlePlaceOrder = async () => {
         if (!formData.name || !formData.email) {
             toast.error('Please fill in all required fields');
+            return;
+        }
+        if (paymentMethod === 'payhero' && !formData.phone.trim()) {
+            toast.error('Enter your phone number for the PayHero M-Pesa prompt');
             return;
         }
 
@@ -239,7 +261,7 @@ const CheckoutPage = () => {
             }));
             
             const response = await fetch(
-                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/payment/paystack`,
+                `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/payment/${paymentMethod}`,
                 {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -256,6 +278,47 @@ const CheckoutPage = () => {
             );
 
             const data = await response.json();
+
+            if (paymentMethod === 'payhero') {
+                if (!data.success || !data.paymentId) {
+                    throw new Error(data.message || 'Unable to initialize PayHero payment');
+                }
+
+                setPaymentResult({
+                    status: 'pending',
+                    message: 'Payment prompt sent. Complete it on your phone.',
+                    paymentId: data.paymentId
+                });
+                for (let attempt = 0; attempt < 24; attempt += 1) {
+                    await new Promise(resolve => setTimeout(resolve, 5000));
+                    const statusResponse = await fetch(
+                        `${import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000'}/api/payment/payhero/status/${encodeURIComponent(data.paymentId)}`
+                    );
+                    const statusData = await statusResponse.json();
+                    if (!statusResponse.ok || !statusData.success) {
+                        throw new Error(statusData.message || 'Unable to check PayHero payment status');
+                    }
+                    if (statusData.paymentStatus === 'completed') {
+                        setPaymentResult({
+                            status: 'success',
+                            message: 'Payment successful! Your products will be delivered to your email.',
+                            mpesaReceipt: statusData.mpesaReceipt
+                        });
+                        toast.success('Payment received! Check your email for your products.');
+                        cartItems.forEach(item => removeFromCart(item.id || item._id));
+                        return;
+                    }
+                    if (statusData.paymentStatus === 'failed') {
+                        setPaymentResult({ status: 'error', message: 'Payment failed or was cancelled. You can try again.' });
+                        return;
+                    }
+                }
+                setPaymentResult({
+                    status: 'pending',
+                    message: 'Still waiting for PayHero to confirm your payment. Your order will be delivered after confirmation.'
+                });
+                return;
+            }
 
             if (data.success && data.accessCode) {
                 setPaymentResult({
@@ -317,11 +380,12 @@ const CheckoutPage = () => {
             }
         } catch (error) {
             console.error('Payment error:', error);
+            const message = paymentMethod === 'payhero' ? error.message : 'Failed to connect to payment server';
             setPaymentResult({
                 status: 'error',
-                message: 'Failed to connect to payment server'
+                message
             });
-            toast.error('Failed to connect to payment server');
+            toast.error(message);
         } finally {
             setIsProcessing(false);
         }
@@ -388,7 +452,7 @@ const CheckoutPage = () => {
                             onClick={handlePlaceOrderClick}
                             className="bg-orange-500 text-white px-8 py-3 rounded-lg hover:bg-orange-600 transition-colors text-lg font-semibold"
                         >
-                            Pay with Paystack
+                            Continue to payment
                         </button>
                     </div>
                 </>
@@ -402,6 +466,8 @@ const CheckoutPage = () => {
                 handleInputChange={handleInputChange}
                 currency={currency}
                 total={total}
+                paymentMethod={paymentMethod}
+                setPaymentMethod={setPaymentMethod}
                 isProcessing={isProcessing}
                 handlePlaceOrder={handlePlaceOrder}
             />

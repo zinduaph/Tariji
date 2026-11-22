@@ -227,8 +227,8 @@ const uploadProduct = () => {
                     <input 
                         type="file" 
                         onChange={(e) => setPdfFile(e.target.files?.[0])} 
+                        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                         className="p-2 border border-gray-500 rounded-md" 
-                        placeholder="" 
                         required 
                     />
                     <div className="flex gap-2">
