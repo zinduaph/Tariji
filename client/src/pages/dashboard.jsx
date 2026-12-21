@@ -140,21 +140,42 @@ const Dashbord = () => {
     
     return (
         <>
-        <div className="mt-24 md:mt-20">
+        <div className="mt-24 md:mt-30">
 
-           <div className="flex flex-col md:flex-row p-5 items-center gap-20  md:gap-40">
-            <div className="border border-gray-500 flex flex-col justify-center items-center gap-3 p-4 shadow-md w-40 md:w-60 rounded-md">
-             <User size={40}  className="  text-orange-500" />
-             <p className="font-semibold text-2xl">{userName}</p>
-             <p className="font-semibold text-gray-600 font-semi-bold text-lg">current plan:{plan}</p>
+           <section className="relative mx-4 mt-6 overflow-hidden rounded-2xl border border-orange-500/20 bg-gradient-to-br from-gray-950 via-gray-900 to-orange-950 p-6 shadow-xl md:mx-6 md:p-8">
+            <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-16 h-56 w-56 rounded-full bg-orange-500/10 blur-3xl" />
+            <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-4">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-orange-400/30 bg-orange-500/10">
+                  <User size={28} className="text-orange-400" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-gray-400">Seller dashboard</p>
+                  <h1 className="mt-1 text-2xl font-bold text-white md:text-3xl">
+                    Welcome back, <span className="text-orange-400">{userName || 'Seller'}</span>
+                  </h1>
+                  <p className="mt-1 text-sm text-gray-400">Here’s how your store is performing.</p>
+                </div>
+              </div>
+
+              <div className="flex w-fit items-center gap-3 rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+                <span className="h-2.5 w-2.5 rounded-full bg-orange-400 shadow-[0_0_12px_rgba(251,146,60,0.8)]" />
+                <div>
+                  <p className="text-xs font-medium text-gray-400">Current plan</p>
+                  <p className="font-semibold capitalize text-white">{plan || 'Starter'}</p>
+                </div>
+              </div>
             </div>
-             <p className="font-semibold text-2xl md:text-3xl">welcome to your Dashboard</p>
-           </div>
+           </section>
+
             <hr className="text-orange-500 w-full"/>
             
           <h2 className="text-2xl mt-2 md:text-3xl font-semibold flex justify-center">Products sold</h2>
 
           <section className="mt-6 mx-4 md:mx-5 max-w-xl border border-gray-300 rounded-md p-5 shadow-sm">
+            {(!accountLoading && !accountSaving && !account) && (
+                <p className="text-red-600 font-semibold text-lg">You haven't added a payout phone number yet. Please add one to receive your earnings.</p>
+            )}
             <h3 className="text-xl font-semibold flex items-center gap-2">
                 <Phone className="text-orange-500" size={22} />
                 Payout phone number
@@ -183,22 +204,22 @@ const Dashbord = () => {
           </section>
 
           <div className="mt-6 flex p-4 flex-col md:flex-row gap-8">
-           <div className="bg-green-100 border border-green-400 p-4 rounded-md">
-            <p className="text-lg text-green-600 flex items-center gap-2"><DollarSign size={24} />Total Revenue</p>
+           <div className="bg-black border  p-4 rounded-md">
+            <p className="text-lg text-white font-semibold flex items-center gap-2"><DollarSign size={24} />Total Revenue</p>
             <p className="text-3xl md:text-4xl text-orange-500 font-semibold">
               {summary ? `KES ${summary.totalRevenue?.toLocaleString() || '0'}` : 'Loading...'}
             </p>
            </div>
            
-           <div className="bg-blue-100 border border-blue-400 p-4 rounded-md">
-            <p className="text-lg text-blue-600 flex items-center gap-2"><Package size={24} />Total Items Sold</p>
+           <div className="bg-black border  p-4 rounded-md">
+            <p className="text-lg text-white font-semibold flex items-center gap-2"><Package size={24} />Total Items Sold</p>
             <p className="text-3xl md:text-4xl text-orange-500 font-semibold">
               {summary ? summary.totalItems || '0' : 'Loading...'}
             </p>
            </div>
 
-           <div className="bg-purple-100 border border-purple-400 p-4 rounded-md">
-            <p className="text-lg text-purple-600">Total Orders</p>
+           <div className="bg-black border  p-4 rounded-md">
+            <p className="text-lg text-white font-semibold">Total Orders</p>
             <p className="text-3xl md:text-4xl text-orange-500 font-semibold">
               {summary ? summary.totalOrders || '0' : 'Loading...'}
             </p>
@@ -215,7 +236,7 @@ const Dashbord = () => {
             {loading ? (
                 <p className="mt-4 text-gray-600">Loading purchases...</p>
             ) : orders.length === 0 ? (
-                <p className="mt-4 text-gray-600">No purchases yet.</p>
+                <p className="mt-4 text-lg font-semibold text-gray-600">No purchases yet.</p>
             ) : (
                 <div className="mt-4 overflow-x-auto">
                     <table className="w-full border-collapse bg-white rounded-lg overflow-hidden">

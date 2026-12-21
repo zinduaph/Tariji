@@ -256,6 +256,7 @@ const Product = () => {
 
     if (loading) return <div className="text-center mt-20">Loading...</div>;
     if (!product) return <div className="text-center mt-20">Product not found</div>;
+    const isOnlineClass = product.productType === 'online_class';
     
     return (
         <>
@@ -284,6 +285,11 @@ const Product = () => {
                         </div>
                         <p className="price text-2xl font-semibold">{currency}{product.price}</p>
                         <p className="description font-medium text-gray-600">{product.description}</p>
+                        {isOnlineClass && (
+                            <p className="text-sm text-gray-600">
+                                Online class. The Google Meet link will be emailed after your payment is confirmed.
+                            </p>
+                        )}
                         <div className="flex justify-center  mt-4">
                             <button 
                                 onClick={handleBuyClick} 
@@ -302,7 +308,7 @@ const Product = () => {
             <Modal
                 isOpen={showBuyModal}
                 onClose={() => { setShowBuyModal(false); setPaymentResult(null); }}
-                title="Purchase Digital Product"
+                title={isOnlineClass ? "Purchase Online Class" : "Purchase Digital Product"}
             >
                 <p className='mb-2 text-lg font-semibold text-orange-600'>{product?.name}</p>
                 

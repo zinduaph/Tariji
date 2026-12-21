@@ -37,6 +37,7 @@ export const sendEmail = async (to, subject, text, html = null) => {
         console.log(`Email sent to ${mail.to}: ${mail.subject}`);
     } catch (error) {
         console.error('Error sending email:', error);
+        throw error;
     }
 };
 

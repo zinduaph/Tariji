@@ -1,6 +1,6 @@
 import express from 'express'
 import {getUserSoldProducts,getAllUsers,  adminLogin, login, personalInfo, register, verifyRegisterOtp, resendVerifyOtp, forgotPassword, resetPassword, resendResetOtp } from '../controller/userController.js'
-import { deleteUser, sendUserEmail } from '../controller/adminController.js'
+import { getAllUsers as getAllAdminUsers, deleteUser, sendUserEmail } from '../controller/adminController.js'
 import { getAllSellerOrders } from '../controller/deliveryController.js'
 import userModel from '../model/user.js'
 import authMiddleware from '../middleware/auth.js'
@@ -37,7 +37,7 @@ Router.get('/profile', authMiddleware, async (req, res) => {
 });
 
 // Admin routes - protected by adminAuthMiddleware
-Router.get('/admin/users', adminAuthMiddleware, getAllUsers);
+Router.get('/admin/users', adminAuthMiddleware, getAllAdminUsers);
 Router.delete('/admin/users/:userId', adminAuthMiddleware, deleteUser);
 
 export default Router

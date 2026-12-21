@@ -42,10 +42,13 @@ export const addProduct = async (req, res) => {
             });
         }
     
-        const { name, description, price, productType, downloadExpiry, fileFormat } = req.body
+        const { name, description, price, productType, downloadExpiry, fileFormat, meetLink } = req.body
         const imageFile = req.files?.image?.[0]
         const digitalFile = req.files?.pdfFile?.[0]
         const expiryHours = downloadExpiry === undefined ? 48 : Number(downloadExpiry)
+        const isOnlineClass = productType === 'online_class'
+        const isDownloadableDigitalProduct = productType && productType !== 'physical' && !isOnlineClass
+        let normalizedMeetLink = null
 
         // Validate required fields
         if (!name || !description || !price) {
@@ -55,19 +58,45 @@ export const addProduct = async (req, res) => {
             });
         }
 
+        if (isOnlineClass) {
+            let parsedMeetLink
+            try {
+                parsedMeetLink = new URL(typeof meetLink === 'string' ? meetLink.trim() : '')
+            } catch {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Enter a valid HTTPS Google Meet link'
+                })
+            }
+
+            if (
+                parsedMeetLink.protocol !== 'https:' ||
+                parsedMeetLink.hostname !== 'meet.google.com' ||
+                parsedMeetLink.pathname.length <= 1 ||
+                parsedMeetLink.username ||
+                parsedMeetLink.password
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Enter a valid HTTPS Google Meet link'
+                })
+            }
+            normalizedMeetLink = parsedMeetLink.toString()
+        }
+
         // Check if file is uploaded (required for all products)
         if (!imageFile) {
             return res.status(400).json({ success: false, message: 'No image uploaded' })
         }
 
-        if (productType && productType !== 'physical' && !digitalFile) {
+        if (isDownloadableDigitalProduct && !digitalFile) {
             return res.status(400).json({ success: false, message: 'A PDF or DOCX file is required for digital products' })
         }
 
         const digitalFileExtension = digitalFile
             ? path.extname(digitalFile.originalname).toLowerCase()
             : null
-        if (digitalFile && !['.pdf', '.docx'].includes(digitalFileExtension)) {
+        if (isDownloadableDigitalProduct && digitalFile && !['.pdf', '.docx'].includes(digitalFileExtension)) {
             return res.status(400).json({ success: false, message: 'Only PDF and DOCX files are supported' })
         }
 
@@ -86,7 +115,7 @@ export const addProduct = async (req, res) => {
         // Upload the digital file privately; DOCX files must use Cloudinary's raw resource type.
         let downloadPublicId = null;
         const isDocx = digitalFileExtension === '.docx'
-        if (productType && productType !== 'physical' && digitalFile) {
+        if (isDownloadableDigitalProduct && digitalFile) {
             const digitalDataUri = `data:${digitalFile.mimetype};base64,${digitalFile.buffer.toString('base64')}`
             const digitalResult = await cloudinary.uploader.upload(digitalDataUri, {
                 resource_type: isDocx ? 'raw' : 'image',
@@ -108,17 +137,18 @@ export const addProduct = async (req, res) => {
             date: Date.now(),
             userId: userId,
             productType: productType || 'physical',
+            meetLink: normalizedMeetLink,
             pdfFile: null,
             downloadUrl: null,
             downloadPublicId,
-            downloadResourceType: productType && productType !== 'physical'
+            downloadResourceType: isDownloadableDigitalProduct
                 ? (isDocx ? 'raw' : 'image')
                 : null,
-            downloadFormat: productType && productType !== 'physical'
+            downloadFormat: isDownloadableDigitalProduct
                 ? (isDocx ? 'docx' : 'pdf')
                 : null,
             downloadExpiry: expiryHours,
-            fileFormat: digitalFile
+            fileFormat: isDownloadableDigitalProduct && digitalFile
                 ? digitalFileExtension.slice(1).toUpperCase()
                 : fileFormat || null
         }
@@ -140,7 +170,7 @@ export const addProduct = async (req, res) => {
 
 export const listProduct = async (req,res) => {
      try {
-         const product = await ProductModel.find({}).select('-downloadUrl -pdfFile -downloadPublicId -downloadResourceType -downloadFormat')
+         const product = await ProductModel.find({}).select('-downloadUrl -pdfFile -downloadPublicId -downloadResourceType -downloadFormat -meetLink')
       return res.json({success:true,product})
      } catch (error) {
         return res.json({success:false,message:error.message})
@@ -154,7 +184,7 @@ export const getVendorProducts = async (req, res) => {
         
         // Get only products from the authenticated vendor
         const products = await ProductModel.find({ userId: vendorId })
-            .select('-downloadUrl -pdfFile -downloadPublicId -downloadResourceType -downloadFormat')
+            .select('-downloadUrl -pdfFile -downloadPublicId -downloadResourceType -downloadFormat -meetLink')
             .sort({ date: -1 });
         
         return res.json({
@@ -174,7 +204,7 @@ export const getProductsByVendor = async (req, res) => {
         
         // Get products from specified vendor
         const products = await ProductModel.find({ userId: vendorId })
-            .select('-downloadUrl -pdfFile -downloadPublicId -downloadResourceType -downloadFormat')
+            .select('-downloadUrl -pdfFile -downloadPublicId -downloadResourceType -downloadFormat -meetLink')
             .sort({ date: -1 });
         
         return res.json({

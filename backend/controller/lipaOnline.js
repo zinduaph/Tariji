@@ -47,6 +47,14 @@ const generatePassword = (shortCode, passkey, timestamp) => {
     return Buffer.from(shortCode + passkey + timestamp).toString('base64');
 };
 
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, character => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+}[character]));
+
 const fulfillCartPayment = async (paymentRecord, paymentProvider, transactionReference, receipt, providerTransactionId) => {
     if (paymentRecord.paymentStatus === 'completed') return;
 
@@ -65,7 +73,7 @@ const fulfillCartPayment = async (paymentRecord, paymentProvider, transactionRef
         const cartItems = claimedPayment.cartItems || [];
         const products = await productModel.find({
             _id: { $in: cartItems.map(item => item.productId) }
-        });
+        }).select('+meetLink');
         const productById = new Map(products.map(product => [product._id.toString(), product]));
         const sellerId = products.find(product => product._id.toString() === cartItems[0]?.productId)?.userId || null;
         let order = await orderModel.findOne({ paymentRecordId: claimedPayment._id.toString() });
@@ -104,15 +112,23 @@ const fulfillCartPayment = async (paymentRecord, paymentProvider, transactionRef
             order.downloadLinks.map(link => [link.productId, link])
         );
         const downloadLinksHtml = cartItems.map(item => {
+            const product = productById.get(String(item.productId));
+            const productName = escapeHtml(product?.name || item.productName);
+            if (product?.productType === 'online_class') {
+                return product.meetLink
+                    ? `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${productName}</strong><br/><span>Your online class is ready:</span> <a href="${escapeHtml(product.meetLink)}" style="color: #e67e22; font-weight: bold;">Join on Google Meet</a></div>`
+                    : `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${productName}</strong><br/><span>Contact support for your class link.</span></div>`;
+            }
+
             const link = downloadLinksByProductId.get(item.productId);
             return link
-                ? `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${item.productName}</strong><br/><a href="${link.downloadUrl}" style="color: #e67e22; font-weight: bold;">Click here to download your product</a><br/>Link expires: ${link.expiresAt.toLocaleDateString('en-US')}</div>`
-                : `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${item.productName}</strong><br/><span style="color: #666;">Download link not available</span></div>`;
+                ? `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${productName}</strong><br/><a href="${link.downloadUrl}" style="color: #e67e22; font-weight: bold;">Click here to download your product</a><br/>Link expires: ${link.expiresAt.toLocaleDateString('en-US')}</div>`
+                : `<div style="margin: 10px 0; padding: 15px; background: #f5f5f5; border-radius: 8px;"><strong>${productName}</strong><br/><span style="color: #666;">Download link not available</span></div>`;
         }).join('');
 
         await sendEmail(
             claimedPayment.email,
-            'Payment Confirmation - Your Download Links',
+            'Payment Confirmation - Your Purchase Details',
             `Dear ${claimedPayment.fullName},\n\nYour payment of KES ${claimedPayment.amount} has been received.\n\nThank you for shopping with Tariji!`,
             `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;"><h2 style="color: #e67e22;">Payment Confirmed!</h2><p>Dear ${claimedPayment.fullName},</p><p>Your ${paymentProvider} payment of <strong>KES ${claimedPayment.amount}</strong> has been received.</p><h3>Your Products:</h3>${downloadLinksHtml}<p>Order ID: ${order._id}</p><p>${paymentProvider} reference: ${transactionReference}</p>${receipt ? `<p>M-Pesa receipt: ${receipt}</p>` : ''}<p>Thank you for shopping with Tariji!</p></div>`
         );
@@ -135,14 +151,50 @@ const fulfillCartPayment = async (paymentRecord, paymentProvider, transactionRef
 };
 
 export const initializePaystackCheckout = async (req, res) => {
-    const { fullName, email, address, phone, amount, productName, cartItems } = req.body;
+    const { fullName, email, address, phone, cartItems } = req.body;
     try {
-        if (!fullName || !email || !amount || !productName || !Array.isArray(cartItems) || cartItems.length === 0) {
+        if (!fullName || !email || !Array.isArray(cartItems) || cartItems.length === 0) {
             return res.status(400).json({ success: false, message: 'Please provide customer and cart details' });
         }
         if (!process.env.PAYSTACK_SECRET_KEY) {
             return res.status(500).json({ success: false, message: 'Paystack is not configured on the server' });
         }
+
+        if (cartItems.some(item => !item || typeof item !== 'object')) {
+            return res.status(400).json({ success: false, message: 'Invalid cart details' });
+        }
+        const requestedItems = cartItems.map(item => ({
+            productId: String(item.productId || ''),
+            quantity: Number(item.quantity)
+        }));
+        if (requestedItems.some(item => !/^[a-f\d]{24}$/i.test(item.productId) ||
+            !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99)) {
+            return res.status(400).json({ success: false, message: 'Invalid product or quantity' });
+        }
+
+        const products = await productModel.find({
+            _id: { $in: requestedItems.map(item => item.productId) }
+        });
+        const productById = new Map(products.map(product => [product._id.toString(), product]));
+        if (products.length !== new Set(requestedItems.map(item => item.productId)).size) {
+            return res.status(400).json({ success: false, message: 'One or more products are unavailable' });
+        }
+
+        const trustedCartItems = requestedItems.map(item => {
+            const product = productById.get(item.productId);
+            return {
+                productId: product._id.toString(),
+                productName: product.name,
+                quantity: item.quantity,
+                price: product.price,
+                image: product.image?.[0]
+            };
+        });
+        const amount = trustedCartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+        if (!Number.isFinite(amount) || amount <= 0) {
+            return res.status(400).json({ success: false, message: 'Invalid order total' });
+        }
+        const productName = trustedCartItems.map(item => item.productName).join(', ');
 
         const paymentRecord = await lipaNaMpesaModel.create({
             productName,
@@ -152,7 +204,7 @@ export const initializePaystackCheckout = async (req, res) => {
             amount: Number(amount),
             paymentProvider: 'paystack',
             paymentStatus: 'pending',
-            cartItems
+            cartItems: trustedCartItems
         });
         const reference = `ORDER-${paymentRecord._id}-${Date.now()}`;
         paymentRecord.paystackReference = reference;

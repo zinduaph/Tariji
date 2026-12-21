@@ -10,9 +10,10 @@ const productSchema = new mongoose.Schema({
     // Digital product fields
     productType: { 
         type: String, 
-        enum: ['physical', 'ebook', 'course', 'template', 'digital'],
+        enum: ['physical', 'ebook', 'course', 'template', 'digital', 'online_class'],
         default: 'physical'
     },
+    meetLink: { type: String, select: false },
     pdfFile: {type: String,
              publicId: String, // Store the public ID for Cloudinary
              originalName:String, // Store the original file name

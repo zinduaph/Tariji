@@ -73,7 +73,7 @@ const YourPage = () => {
                 </div>
             ))
             ) : (
-                <p className="text-gray-600 text-lg">You haven't uploaded any products yet. Start by uploading your first product!</p>
+                <p className="text-red-600 font-semibold text-lg">You haven't uploaded any products yet. Start by uploading your first product!</p>
             )}
            </div>
 

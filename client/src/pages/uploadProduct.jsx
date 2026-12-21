@@ -15,6 +15,7 @@ const uploadProduct = () => {
     const [price,setPrice] = useState('')
     const [image, setImage] = useState(null)
     const [productType, setProductType] = useState('physical')
+    const [meetLink, setMeetLink] = useState('')
     const [downloadUrl, setDownloadUrl] = useState('')
     const [downloadExpiry, setDownloadExpiry] = useState('7')
     const [fileFormat, setFileFormat] = useState('')
@@ -53,14 +54,23 @@ const uploadProduct = () => {
     
     const handleUpload = async (e) => {
         e.preventDefault()
+        if (productType === 'online_class' && !meetLink.trim()) {
+            toast.error('Enter the Google Meet link for your class')
+            return
+        }
+
+        setLoading(true)
         try {
             const formData = new FormData()
             formData.append('name',name)
             formData.append('price',price)
             formData.append('description',description)
             formData.append('productType', productType)
+            if (productType === 'online_class') {
+                formData.append('meetLink', meetLink.trim())
+            }
             
-            if(productType !== 'physical') {
+            if(productType !== 'physical' && productType !== 'online_class') {
                 if(pdfFile) formData.append('pdfFile', pdfFile)
               
                 if(fileFormat) formData.append('fileFormat', fileFormat)
@@ -76,6 +86,7 @@ const uploadProduct = () => {
                     setImage(null)
                     setDescription('')
                     setProductType('physical')
+                    setMeetLink('')
                     setPdfFile(null)
                     setDownloadExpiry('7')
                     setFileFormat('')
@@ -92,7 +103,8 @@ const uploadProduct = () => {
         } catch (error) {
             console.log(error)
             toast.error(error.response?.data?.message || error.message || 'Upload failed')
-            
+        } finally {
+            setLoading(false)
         }
         
     }
@@ -136,6 +148,7 @@ const uploadProduct = () => {
             setName('')
             setPrice('')
             setDescription('')
+            setMeetLink('')
             toast.success(response.data.message || 'Product updated successfully')
         } catch (error) {
             console.error('Error updating product:', error)
@@ -218,11 +231,28 @@ const uploadProduct = () => {
                     <option value="course">Course Material</option>
                     <option value="template">Template</option>
                     <option value="digital">Other Digital Product</option>
+                    <option value="online_class">Online Class (Google Meet)</option>
                 </select>
             </div>}
             
+            {!editingProductId && productType === 'online_class' && (
+                <div>
+                    <label htmlFor="meet-link" className="font-bold">Google Meet link</label>
+                    <input
+                        id="meet-link"
+                        type="url"
+                        value={meetLink}
+                        onChange={(e) => setMeetLink(e.target.value)}
+                        placeholder="https://meet.google.com/abc-defg-hij"
+                        required
+                        className="p-2 border border-gray-500 rounded-md w-full"
+                    />
+                    <p className="text-sm text-gray-600">This link is emailed to buyers after their payment is confirmed.</p>
+                </div>
+            )}
+
             {/* Digital Product Fields */}
-            {!editingProductId && productType !== 'physical' && (
+            {!editingProductId && productType !== 'physical' && productType !== 'online_class' && (
                 <>
                     <input 
                         type="file" 
@@ -254,7 +284,7 @@ const uploadProduct = () => {
                 </div>
             ) : (
                 loading
-                    ? <p>Uploading...</p>
+                    ? <p role="status" className="text-orange-500 text-lg font-semibold">Uploading...</p>
                     : <button type="button" onClick={handleUpload} className="bg-black text-white p-2 rounded-md hover:bg-orange-500">Add product</button>
             )}
 
@@ -263,7 +293,7 @@ const uploadProduct = () => {
            </div>
 
            <hr className="border border-orange-500 w-full mt-4"/>
-           <h1 className="mt-3 text-2xl md:text-3xl text-orange-400">Your products</h1>
+           <h1 className="mt-3 text-2xl md:text-3xl ml-5 font-semibold text-orange-400">Your products</h1>
 
            <div className="grid grid-cols-1 gap-2 mt-5 p-2 md:grid-cols-3">
 
@@ -288,7 +318,9 @@ const uploadProduct = () => {
                         </button>
                     </div>
                 ))
-            }
+            }  {(!itemArray.length && <p className="text-red-600 font-semibold text-lg">You haven't uploaded any products yet. Start by uploading your first product!</p>)}
+                
+
 
            </div>
 
