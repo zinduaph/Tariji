@@ -1,5 +1,6 @@
 
 import { Github, Linkedin } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import logo from '../assets/Tariji-removebg-preview.webp';
 
 export default function Footer() {
@@ -40,8 +41,15 @@ export default function Footer() {
                     <div>
                         <p className="text-slate-100 font-semibold">Legal</p>
                         <ul className="mt-2 space-y-2">
-                            <li className="hover:text-indigo-600 transition">Privacy</li>
-                            <li className="hover:text-indigo-600 transition">Terms</li>
+                            <li className="hover:text-indigo-600 transition">
+                                <Link to="/privacy-policy">Privacy</Link>
+                            </li>
+                            <li className="hover:text-indigo-600 transition">
+                                <Link to="/terms-and-conditions">Terms and Conditions</Link>
+                            </li>
+                             <li className="hover:text-indigo-600 transition">
+                                <Link to="/privacyPolicy">Privacy Policy</Link>
+                            </li>
                         </ul>
                     </div>
                 </div>

@@ -29,6 +29,8 @@ import PrivateRoutes from './pages/private'
 import Kra from './blog/kra-tax-digital-products'
 import SideHustleForCampusStudents from './blog/side-hustle-for-campus-students'
 import DigitalSideHustle from './blog/digital-side-hustle-for-civilServernts-and-teachers'
+import TermsAndConditions from './blog/termsAndConditions'
+import PrivacyPolicy from './blog/privacyPolicy'
 function App() {
    
 
@@ -58,6 +60,11 @@ function App() {
        <Route path='/kra-tax-digital-products' element={<Kra/>} />
        <Route path='/digital-side-hustle-for-civilServernts-and-teachers' element={<DigitalSideHustle/>} />
        <Route path='/side-hustle-for-campus-students' element={<SideHustleForCampusStudents/>} />
+       <Route path='/termsAndConditions' element={<TermsAndConditions />} />
+       <Route path='/terms-and-conditions' element={<TermsAndConditions />} />
+       <Route path='/privacyPolicy' element={<PrivacyPolicy />} />
+       <Route path='/privatePolicy' element={<PrivacyPolicy />} />
+       <Route path='/privacy-policy' element={<PrivacyPolicy />} />
 
        
       </Route>
@@ -67,6 +74,10 @@ function App() {
        <Route path='/store/:vendorId' element={<StoreFront />}/>
        <Route path='/product/:productId' element={<Product />} />
        <Route path='/checkout' element={<CheckoutPage />} />
+       <Route path='/terms-and-conditions' element={<TermsAndConditions />} />
+       <Route path='/privacyPolicy' element={<PrivacyPolicy />} />
+       <Route path='/privatePolicy' element={<PrivacyPolicy />} />
+       <Route path='/privacy-policy' element={<PrivacyPolicy />} />
        
       
        

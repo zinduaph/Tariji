@@ -10,6 +10,7 @@ const Login = () => {
     const [state, setState] = useState("login")
     const [error, setError] = useState('')
     const [loading, setLoading] = useState(false)
+    const [agreedToTerms, setAgreedToTerms] = useState(false)
      const navigate = useNavigate()
     const {backendUrl,token,setToken} = useContext(shopContext)
     const [formData, setFormData] = useState({
@@ -24,6 +25,12 @@ const Login = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault()
+
+        if (state === 'sign up' && !agreedToTerms) {
+            toast.error('Please agree to the terms and conditions')
+            return
+        }
+
         setLoading(true)
         try {
             if(state === 'login') {
@@ -78,7 +85,7 @@ const Login = () => {
     return (
       <div className="flex justify-center pt-28 md:pt-24 px-4 min-h-screen">
           <form
-            
+            onSubmit={handleSubmit}
             className="w-80 md:w-90 text-center mt-8 bg-gray-900 border border-gray-800 rounded-2xl px-8">
            
 
@@ -106,11 +113,37 @@ const Login = () => {
                 <input type="email" name="email" placeholder="Email " className="w-full  text-white placeholder-gray-400 border-none outline-none " value={formData.email} onChange={handleChange} required />
             </div>
 
-            <div className=" flex items-center mt-4 w-full bg-gray-800 border border-orange-700 h-12 rounded-full overflow-hidden pl-6 gap-2 ">
+            <div className="flex items-center w-full mt-4 bg-gray-800 border border-orange-700 h-12 rounded-full overflow-hidden pl-6 gap-2">
                 <Lock className="text-gray-400" size={14} />
-                <input type="password" name="password" placeholder="Password" className="w-full  text-white placeholder-gray-400 border-none outline-none" value={formData.password} onChange={handleChange} required />
+                <input
+                    type="password"
+                    name="password"
+                    placeholder="Password"
+                    className="w-full text-white placeholder-gray-400 border-none outline-none"
+                    value={formData.password}
+                    onChange={handleChange}
+                    autoComplete={state === "login" ? "current-password" : "new-password"}
+                    minLength={6}
+                    required
+                />
             </div>
 
+              {state === "sign up" && (
+                  <label className="flex items-start gap-2 mt-4 text-left text-sm text-gray-400 cursor-pointer">
+                    <input
+                        type="checkbox"
+                        checked={agreedToTerms}
+                        onChange={(e) => setAgreedToTerms(e.target.checked)}
+                        required
+                        className="mt-1 accent-orange-500"
+                    />
+                    <span>
+                        I agree to the <Link to="/terms-and-conditions" className="text-orange-400 hover:underline">terms and conditions</Link>
+                    </span>
+                </label>
+              )}
+
+           
             <div className="mt-4 text-left">
                 <Link to= '/resetPassword'>
                 <button className="text-sm text-orange-400 hover:underline">
@@ -121,7 +154,7 @@ const Login = () => {
 
             {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
 
-            <button onClick={handleSubmit}  disabled={loading} className="mt-2 w-full h-11 rounded-full text-gray-800 bg-white hover:bg-orange-500 transition disabled:opacity-50" >
+            <button type="submit" disabled={loading} className="mt-2 w-full h-11 rounded-full text-gray-800 bg-white hover:bg-orange-500 transition disabled:opacity-50" >
                 {loading ? 'Processing...' : (state === "login" ? "login" : "sign up")}
             </button>
 
