@@ -3,7 +3,7 @@ const TermsAndConditions = () => {
     return (
         <main className="min-h-screen bg-white px-6 py-16">
             <article className="mx-auto max-w-4xl text-gray-700">
-                <header className="mb-10">
+                <header className="mb-10 mt-13">
                     <h1 className="mb-3 text-3xl font-bold text-orange-500 md:text-4xl">
                         Terms and Conditions
                     </h1>
