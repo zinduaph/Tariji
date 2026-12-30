@@ -11,7 +11,7 @@ const VerifyOtp = () => {
     const location = useLocation();
     
     // Get email and tempToken from location state (passed from register/login)
-    const { email, tempToken } = location.state || {};
+    const { email, tempToken, emailSent } = location.state || {};
     
     const [otp, setOtp] = useState("");
     const [loading, setLoading] = useState(false);
@@ -113,8 +113,9 @@ const VerifyOtp = () => {
                     
                     {/* Description */}
                     <p className="text-gray-400 text-center mb-6">
-                        We've sent a 6-digit verification code to{" "}
-                        <span className="text-orange-500">{email}</span>
+                        {emailSent
+                            ? <>We've sent a 6-digit verification code to <span className="text-orange-500">{email}</span></>
+                            : <>Your account needs verification. Check for an existing code or request a new one for <span className="text-orange-500">{email}</span>.</>}
                     </p>
 
                     {/* OTP Input Form */}

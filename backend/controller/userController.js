@@ -57,7 +57,19 @@ export const register = async (req,res) => {
       
       // Check if user already exists
       const existing = await userModel.findOne({ email });
-      if (existing) return res.status(400).json({ success: false, message: "Email already registered" });
+      if (existing) {
+          if (!existing.isVerified) {
+              const tempToken = jwt.sign({userId: existing._id, step: 'verify-otp'}, process.env.JWT_SECRET, {expiresIn: '15m'});
+              return res.json({
+                  success: true,
+                  message: 'This account still needs email verification. Use your existing code or request a new one.',
+                  tempToken,
+                  email,
+                  emailSent: false
+              });
+          }
+          return res.status(400).json({ success: false, message: "Email already registered" });
+      }
 
       // Validate email format
       if (!validator.isEmail(email)) {
@@ -88,20 +100,20 @@ export const register = async (req,res) => {
       });
        await user.save()
 
-      // Send OTP email
+      // Send OTP email; keep the account recoverable if the mail provider is unavailable.
       const emailSent = await sendVerifyOtpEmail(email, otp);
-      if (!emailSent) {
-          return res.json({success:false, message:'Failed to send OTP. Please try again.'})
-      }
 
       // Return temporary token for OTP verification step
       const tempToken = jwt.sign({userId: user._id, step: 'verify-otp'}, process.env.JWT_SECRET, {expiresIn: '15m'});
 
       return res.json({
           success:true, 
-          message: 'OTP sent to your email. Please verify to complete registration.',
+          message: emailSent
+              ? 'OTP sent to your email. Please verify to complete registration.'
+              : 'Your account was created, but we could not send the OTP. Request a new code to continue.',
           tempToken,
-          email
+          email,
+          emailSent
       });
 
     } catch (error) {

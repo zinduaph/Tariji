@@ -60,10 +60,15 @@ const Login = () => {
                     navigate('/verify-otp', {
                         state: {
                             email: response.data.email,
-                            tempToken: response.data.tempToken
+                            tempToken: response.data.tempToken,
+                            emailSent: response.data.emailSent
                         }
                     })
-                    toast.success('Registration successful! Please verify your email.')
+                    if (response.data.emailSent) {
+                        toast.success('Registration successful! Please verify your email.')
+                    } else {
+                        toast.error(response.data.message || 'Account created. Request a new verification code.')
+                    }
                 } else {
                     toast.error(response.data.message || 'Registration failed')
                 }
