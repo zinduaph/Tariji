@@ -11,10 +11,12 @@ import { canAddProduct } from '../utils/planLimit.js'
 // Configure multer for memory storage
 const storage = multer.memoryStorage()
 const upload = multer({ storage: storage })
+const supportedDigitalFileExtensions = ['.pdf', '.doc', '.docx', '.xls', '.xlsx']
 
-// Accept one product image and, for digital products, one downloadable file.
+// Accept one product image and one downloadable file. Keep pdfFile for API compatibility.
 export const uploadImages = upload.fields([
     { name: 'image', maxCount: 1 },
+    { name: 'digitalFile', maxCount: 1 },
     { name: 'pdfFile', maxCount: 1 }
 ])
 
@@ -44,7 +46,14 @@ export const addProduct = async (req, res) => {
     
         const { name, description, price, productType, downloadExpiry, fileFormat, meetLink } = req.body
         const imageFile = req.files?.image?.[0]
-        const digitalFile = req.files?.pdfFile?.[0]
+        const uploadedDigitalFiles = [
+            ...(req.files?.digitalFile || []),
+            ...(req.files?.pdfFile || [])
+        ]
+        if (uploadedDigitalFiles.length > 1) {
+            return res.status(400).json({ success: false, message: 'Upload only one digital product file' })
+        }
+        const digitalFile = uploadedDigitalFiles[0]
         const expiryHours = downloadExpiry === undefined ? 48 : Number(downloadExpiry)
         const isOnlineClass = productType === 'online_class'
         const isDownloadableDigitalProduct = productType && productType !== 'physical' && !isOnlineClass
@@ -90,14 +99,14 @@ export const addProduct = async (req, res) => {
         }
 
         if (isDownloadableDigitalProduct && !digitalFile) {
-            return res.status(400).json({ success: false, message: 'A PDF or DOCX file is required for digital products' })
+            return res.status(400).json({ success: false, message: 'A PDF, Word, or Excel file is required for digital products' })
         }
 
         const digitalFileExtension = digitalFile
             ? path.extname(digitalFile.originalname).toLowerCase()
             : null
-        if (isDownloadableDigitalProduct && digitalFile && !['.pdf', '.docx'].includes(digitalFileExtension)) {
-            return res.status(400).json({ success: false, message: 'Only PDF and DOCX files are supported' })
+        if (isDownloadableDigitalProduct && digitalFile && !supportedDigitalFileExtensions.includes(digitalFileExtension)) {
+            return res.status(400).json({ success: false, message: 'Only PDF, DOC, DOCX, XLS, and XLSX files are supported' })
         }
 
         if (!Number.isFinite(expiryHours) || expiryHours <= 0) {
@@ -112,18 +121,18 @@ export const addProduct = async (req, res) => {
         })
         const imageUrl = result.secure_url
 
-        // Upload the digital file privately; DOCX files must use Cloudinary's raw resource type.
+        // Office documents must use Cloudinary's raw resource type.
         let downloadPublicId = null;
-        const isDocx = digitalFileExtension === '.docx'
+        const usesRawResourceType = digitalFileExtension !== '.pdf'
         if (isDownloadableDigitalProduct && digitalFile) {
             const digitalDataUri = `data:${digitalFile.mimetype};base64,${digitalFile.buffer.toString('base64')}`
             const digitalResult = await cloudinary.uploader.upload(digitalDataUri, {
-                resource_type: isDocx ? 'raw' : 'image',
+                resource_type: usesRawResourceType ? 'raw' : 'image',
                 type: 'authenticated',
                 access_mode: 'authenticated',
                 use_filename: true,
                 unique_filename: true,
-                ...(isDocx ? {} : { format: 'pdf' })
+                ...(!usesRawResourceType ? { format: 'pdf' } : {})
             });
             downloadPublicId = digitalResult.public_id;
         }
@@ -142,10 +151,10 @@ export const addProduct = async (req, res) => {
             downloadUrl: null,
             downloadPublicId,
             downloadResourceType: isDownloadableDigitalProduct
-                ? (isDocx ? 'raw' : 'image')
+                ? (usesRawResourceType ? 'raw' : 'image')
                 : null,
             downloadFormat: isDownloadableDigitalProduct
-                ? (isDocx ? 'docx' : 'pdf')
+                ? digitalFileExtension.slice(1)
                 : null,
             downloadExpiry: expiryHours,
             fileFormat: isDownloadableDigitalProduct && digitalFile

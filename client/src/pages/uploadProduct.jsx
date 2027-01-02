@@ -71,7 +71,7 @@ const uploadProduct = () => {
             }
             
             if(productType !== 'physical' && productType !== 'online_class') {
-                if(pdfFile) formData.append('pdfFile', pdfFile)
+                if(pdfFile) formData.append('digitalFile', pdfFile)
               
                 if(fileFormat) formData.append('fileFormat', fileFormat)
             }
@@ -257,10 +257,11 @@ const uploadProduct = () => {
                     <input 
                         type="file" 
                         onChange={(e) => setPdfFile(e.target.files?.[0])} 
-                        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                         className="p-2 border border-gray-500 rounded-md" 
                         required 
                     />
+                    <p className="text-sm text-gray-600">Supported files: PDF, DOC, DOCX, XLS, XLSX.</p>
                     <div className="flex gap-2">
                        
                         
